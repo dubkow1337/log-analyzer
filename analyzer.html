@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SSH Bruteforce Analyzer</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #0a0c10;
+            color: #00ff9d;
+            font-family: 'Courier New', monospace;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        h1 {
+            color: #00ff9d;
+            border-bottom: 2px solid #00ff9d;
+            padding-bottom: 10px;
+            margin-bottom: 20px;
+        }
+        .upload-area {
+            background: rgba(0, 255, 157, 0.05);
+            border: 2px dashed #00ff9d;
+            border-radius: 12px;
+            padding: 40px;
+            text-align: center;
+            cursor: pointer;
+            transition: 0.3s;
+            margin-bottom: 20px;
+        }
+        .upload-area:hover {
+            background: rgba(0, 255, 157, 0.1);
+            border-color: #00ff9d;
+        }
+        input[type="file"] {
+            display: none;
+        }
+        .btn {
+            background: rgba(0, 255, 157, 0.1);
+            border: 1px solid #00ff9d;
+            color: #00ff9d;
+            padding: 10px 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-family: monospace;
+            transition: 0.2s;
+            margin: 5px;
+        }
+        .btn:hover {
+            background: #00ff9d;
+            color: #0a0c10;
+        }
+        .stats {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            background: rgba(0, 255, 157, 0.05);
+            padding: 1rem;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        .stat-card {
+            flex: 1;
+            text-align: center;
+            padding: 10px;
+            background: rgba(0, 255, 157, 0.03);
+            border-radius: 8px;
+        }
+        .stat-number {
+            font-size: 2rem;
+            font-weight: bold;
+        }
+        .stat-label {
+            font-size: 0.7rem;
+            text-transform: uppercase;
+            color: #4a4e5c;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            border: 1px solid #00ff9d;
+            padding: 8px;
+            text-align: left;
+        }
+        th {
+            background: rgba(0, 255, 157, 0.2);
+        }
+        tr:hover {
+            background: rgba(0, 255, 157, 0.05);
+        }
+        .critical { color: #ff5555; font-weight: bold; }
+        .high { color: #ffaa00; }
+        .medium { color: #ffff00; }
+        .low { color: #00ff9d; }
+        footer {
+            margin-top: 30px;
+            text-align: center;
+            color: #4a4e5c;
+            font-size: 0.8rem;
+        }
+        .loading {
+            text-align: center;
+            padding: 20px;
+            font-size: 1.2rem;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>🛡️ SSH Bruteforce Analyzer</h1>
+    
+    <div class="upload-area" id="uploadArea">
+        <p>📁 Нажми или перетащи файл auth.log</p>
+        <input type="file" id="fileInput" accept=".log,.txt">
+        <button class="btn" onclick="document.getElementById('fileInput').click()">Выбрать файл</button>
+    </div>
+    
+    <div id="results" style="display: none;">
+        <div class="stats" id="stats"></div>
+        <div id="tableContainer"></div>
+    </div>
+    
+    <div id="loading" class="loading" style="display: none;">🔍 Анализируем лог...</div>
+    
+    <footer>
+        REDRABBIT Security Toolkit | Log Analyzer v2.0 (Browser-based)
+    </footer>
+</div>
+
+<script>
+    const fileInput = document.getElementById('fileInput');
+    const uploadArea = document.getElementById('uploadArea');
+    const resultsDiv = document.getElementById('results');
+    const loadingDiv = document.getElementById('loading');
+    
+    uploadArea.addEventListener('click', () => fileInput.click());
+    uploadArea.addEventListener('dragover', (e) => e.preventDefault());
+    uploadArea.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const file = e.dataTransfer.files[0];
+        if (file) analyzeFile(file);
+    });
+    
+    fileInput.addEventListener('change', (e) => {
+        if (e.target.files[0]) analyzeFile(e.target.files[0]);
+    });
+    
+    function analyzeFile(file) {
+        loadingDiv.style.display = 'block';
+        resultsDiv.style.display = 'none';
+        
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const content = e.target.result;
+            const attackers = parseLog(content);
+            displayResults(attackers);
+            loadingDiv.style.display = 'none';
+            resultsDiv.style.display = 'block';
+        };
+        reader.readAsText(file);
+    }
+    
+    function parseLog(content) {
+        const lines = content.split('\n');
+        const attacks = {}; // ip -> { attempts, usernames, first, last }
+        
+        // Регулярки
+        const ipPattern = /\b(?:\d{1,3}\.){3}\d{1,3}\b/;
+        const userPattern = /(?:Failed password for|Failed password for invalid user)\s+(\S+)/;
+        
+        let lineNum = 0;
+        for (const line of lines) {
+            lineNum++;
+            // Ищем IP
+            const ipMatch = line.match(ipPattern);
+            if (!ipMatch) continue;
+            const ip = ipMatch[0];
+            
+            // Пропускаем внутренние IP (опционально)
+            if (ip.startsWith('127.') || ip.startsWith('10.') || ip.startsWith('192.168.')) {
+                // Для теста оставляем, но можно закомментировать
+            }
+            
+            // Проверяем, что это failed password
+            if (!line.includes('Failed password')) continue;
+            
+            // Ищем имя пользователя
+            let username = 'unknown';
+            const userMatch = line.match(userPattern);
+            if (userMatch) username = userMatch[1];
+            
+            // Ищем временную метку
+            let timestamp = '';
+            const dateMatch = line.match(/^\w+\s+\d+\s+\d+:\d+:\d+/);
+            if (dateMatch) timestamp = dateMatch[0];
+            
+            if (!attacks[ip]) {
+                attacks[ip] = {
+                    attempts: 0,
+                    usernames: new Set(),
+                    firstSeen: timestamp,
+                    lastSeen: timestamp
+                };
+            }
+            
+            attacks[ip].attempts++;
+            attacks[ip].usernames.add(username);
+            
+            if (timestamp) {
+                if (!attacks[ip].firstSeen || timestamp < attacks[ip].firstSeen) attacks[ip].firstSeen = timestamp;
+                if (!attacks[ip].lastSeen || timestamp > attacks[ip].lastSeen) attacks[ip].lastSeen = timestamp;
+            }
+        }
+        
+        // Фильтруем по порогу (минимум 3 попытки для видимости)
+        const filtered = {};
+        for (const [ip, data] of Object.entries(attacks)) {
+            if (data.attempts >= 3) {
+                filtered[ip] = data;
+            }
+        }
+        
+        return filtered;
+    }
+    
+    function getSeverity(attempts) {
+        if (attempts > 100) return { class: 'critical', text: '🔴 CRITICAL' };
+        if (attempts > 30) return { class: 'high', text: '🟠 HIGH' };
+        if (attempts > 10) return { class: 'medium', text: '🟡 MEDIUM' };
+        return { class: 'low', text: '🟢 LOW' };
+    }
+    
+    function displayResults(attackers) {
+        // Статистика
+        const totalIPs = Object.keys(attackers).length;
+        let totalAttempts = 0;
+        for (const ip of Object.keys(attackers)) {
+            totalAttempts += attackers[ip].attempts;
+        }
+        
+        const statsHtml = `
+            <div class="stat-card"><div class="stat-number">${totalIPs}</div><div class="stat-label">Атакующих IP</div></div>
+            <div class="stat-card"><div class="stat-number">${totalAttempts}</div><div class="stat-label">Всего попыток</div></div>
+            <div class="stat-card"><div class="stat-number">${Object.keys(attackers).length > 0 ? Math.round(totalAttempts / Object.keys(attackers).length) : 0}</div><div class="stat-label">Ср. попыток на IP</div></div>
+        `;
+        document.getElementById('stats').innerHTML = statsHtml;
+        
+        // Таблица
+        const sorted = Object.entries(attackers).sort((a, b) => b[1].attempts - a[1].attempts);
+        
+        let tableHtml = `<table>
+            <thead>
+                <tr><th>IP Address</th><th>Attempts</th><th>Severity</th><th>Usernames</th><th>First Seen</th><th>Last Seen</th></tr>
+            </thead>
+            <tbody>`;
+        
+        for (const [ip, data] of sorted.slice(0, 50)) { // Максимум 50 строк
+            const severity = getSeverity(data.attempts);
+            const usernames = Array.from(data.usernames).slice(0, 5).join(', ');
+            tableHtml += `<tr>
+                <td><code>${ip}</code></td>
+                <td class="${severity.class}">${data.attempts}</td>
+                <td class="${severity.class}">${severity.text}</td>
+                <td>${usernames}</td>
+                <td>${data.firstSeen || 'N/A'}</td>
+                <td>${data.lastSeen || 'N/A'}</td>
+            </tr>`;
+        }
+        
+        tableHtml += `</tbody></table>`;
+        if (sorted.length === 0) {
+            tableHtml = '<p style="text-align:center;">❌ Не найдено подозрительных IP (порог 3 попытки)</p>';
+        }
+        
+        document.getElementById('tableContainer').innerHTML = tableHtml;
+    }
+</script>
+</body>
+</html>
